@@ -270,6 +270,30 @@ class TestFileContentsRule(unittest.TestCase):
         self.assertFalse(result.passed)
         self.assertIn("bad.py", result.file_path or "")
 
+    def test_multiple_offending_files_all_reported(self):
+        """Every offending file is annotated; the result aggregates them."""
+        repo = self._make_repo(
+            {
+                "src/good.py": "# Copyright Qualcomm",
+                "src/bad1.py": "print('one')",
+                "src/bad2.py": "print('two')",
+            }
+        )
+        result = run(
+            repo_path=repo,
+            rule_name="source-qualcomm-license-headers-exist",
+            level="warning",
+            options={
+                "globsAll": ["src/*.py"],
+                "content": "Qualcomm",
+            },
+            reporter=self.reporter,
+        )
+        self.assertFalse(result.passed)
+        self.assertIn("2 file(s) failed", result.message)
+        self.assertIn("src/bad1.py", result.message)
+        self.assertIn("src/bad2.py", result.message)
+
     def test_patterns_list_all_must_match_passes(self):
         """repolint 'patterns' list uses AND semantics: all patterns must match.
 

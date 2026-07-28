@@ -108,7 +108,7 @@ def run(
     """Evaluate a file-contents or file-starts-with rule.
 
     Scans every file matched by ``globsAll`` and checks whether each
-    contains the required content. Reports the first offending file.
+    contains the required content. Reports every offending file.
 
     Args:
         repo_path: Absolute path to the repository root.
@@ -154,15 +154,45 @@ def run(
             rule_name, f"No files matched {opts.globs} — skipped."
         )
 
-    failure = _scan_files(
+    failures = _scan_files(
         matched_files, root, compiled_patterns, opts, rule_name
     )
-    if failure is not None:
-        return reporter.rule_failed(level=level, **failure)
+    if failures:
+        return _report_failures(reporter, rule_name, level, failures)
 
     return reporter.rule_passed(
         rule_name,
         f"All patterns found in all {len(matched_files)} matched file(s).",
+    )
+
+
+def _report_failures(
+    reporter: Reporter,
+    rule_name: str,
+    level: str,
+    failures: list[dict[str, Any]],
+) -> RuleResult:
+    """Emit annotations for offending files and return the rule outcome.
+
+    A single offending file is reported directly so its path and message
+    (including any custom ``fail-message``) surface on the RuleResult.
+    Multiple offending files each get their own inline annotation, and
+    the rule's overall outcome is recorded once (without re-annotating).
+    """
+    if len(failures) == 1:
+        return reporter.rule_failed(level=level, **failures[0])
+
+    for failure in failures:
+        reporter.annotate_violation(level=level, **failure)
+    count = len(failures)
+    return reporter.rule_failed(
+        rule_name=rule_name,
+        level=level,
+        message=(
+            f"{count} file(s) failed: "
+            + ", ".join(f["file_path"] for f in failures)
+        ),
+        annotate=False,
     )
 
 
@@ -172,15 +202,17 @@ def _scan_files(
     compiled_patterns: list[tuple[str, re.Pattern]],
     opts: _Options,
     rule_name: str,
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
     """Scan matched files against the compiled patterns.
 
-    Returns kwargs (minus ``level``) for ``reporter.rule_failed`` on the
-    first offending file, or ``None`` if every file passed.
+    Returns a list of kwargs (minus ``level``) for
+    ``reporter.annotate_violation``, one per offending file. Empty if
+    every file passed.
     """
     skip_patterns = _compile_skip_patterns(opts.skip_paths, rule_name)
     mime_detector = magic.Magic(mime=True) if opts.skip_binary else None
 
+    failures: list[dict[str, Any]] = []
     for file_path in matched_files:
         rel = str(file_path.relative_to(root))
         if _should_skip_file(
@@ -202,8 +234,8 @@ def _scan_files(
             opts.fail_message,
         )
         if failure is not None:
-            return failure
-    return None
+            failures.append(failure)
+    return failures
 
 
 def _compile_all_patterns(

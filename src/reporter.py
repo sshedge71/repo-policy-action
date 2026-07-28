@@ -62,23 +62,25 @@ class Reporter:
             message=message,
         )
 
-    def rule_failed(
+    def annotate_violation(
         self,
         rule_name: str,
         level: str,
         message: str,
         file_path: str | None = None,
-    ) -> RuleResult:
-        """Record, annotate, and log a failing rule.
+    ) -> None:
+        """Emit and log a single policy-violation annotation.
+
+        Use this to report an individual offending file when a rule has
+        more than one violation, without creating a terminal RuleResult
+        for each. The rule's overall outcome is still recorded once via
+        ``rule_failed(..., annotate=False)``.
 
         Args:
             rule_name: Rule identifier.
             level: ``"error"`` or ``"warning"``.
-            message: Description of the failure.
+            message: Description of the violation.
             file_path: Optional file path for inline annotation.
-
-        Returns:
-            A RuleResult marked as failed.
         """
         annotation = _build_annotation(
             level=level,
@@ -88,6 +90,39 @@ class Reporter:
         )
         print(annotation)  # workflow commands must go to stdout
         logger.warning("[FAIL] %s: %s", rule_name, message)
+
+    def rule_failed(
+        self,
+        rule_name: str,
+        level: str,
+        message: str,
+        file_path: str | None = None,
+        annotate: bool = True,
+    ) -> RuleResult:
+        """Record, annotate, and log a failing rule.
+
+        Args:
+            rule_name: Rule identifier.
+            level: ``"error"`` or ``"warning"``.
+            message: Description of the failure.
+            file_path: Optional file path for inline annotation.
+            annotate: When True (default), emit a GitHub annotation for
+                this failure. Set False when per-file annotations have
+                already been emitted via ``annotate_violation`` and this
+                call only records the aggregated result.
+
+        Returns:
+            A RuleResult marked as failed.
+        """
+        if annotate:
+            self.annotate_violation(
+                rule_name=rule_name,
+                level=level,
+                message=message,
+                file_path=file_path,
+            )
+        else:
+            logger.warning("[FAIL] %s: %s", rule_name, message)
         return RuleResult(
             rule_name=rule_name,
             level=level,
